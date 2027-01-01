@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kości Wirta</title>
+<meta name="claude:search" content="Gra w pięć kości przeciwko Wirtowi w klimacie mrocznej karczmy. Rzucasz, zatrzymujesz wybrane kości, rzucasz drugi raz i porównujesz układy, żeby za darmo odsłonić tajemniczy przedmiot. Po angielsku: Wirt’s Dice, poker na kościach.">
+<style>
+:root{--noc:#120c09;--drewno:#4a2817;--sukno:#22402e;--mosiadz:#c59a4e;--kosc:#e4d5ab;--tusz:#2b140a;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html{background:var(--noc)}
+body{margin:0;background:radial-gradient(ellipse at 50% 30%,#3a2012,var(--noc) 70%);color:var(--kosc);font:17px/1.5 Georgia,"Times New Roman",serif;text-align:center}
+main{max-width:430px;margin:0 auto;padding:12px}
+h1{margin:4px 0;color:var(--mosiadz);font-size:30px}
+#zloto{margin:0 0 10px}
+.stol{background:radial-gradient(ellipse,#2d5540,var(--sukno) 75%);border:10px solid var(--drewno);border-radius:18px;outline:2px solid var(--mosiadz);padding:14px 4px}
+.rzad{display:flex;justify-content:center;gap:clamp(5px,2vw,10px);min-height:70px;align-items:flex-end}
+.k{width:clamp(48px,15vw,60px);aspect-ratio:1;padding:7px;border:0;border-radius:11px;background:var(--kosc);box-shadow:inset 0 -5px 0 #a8946a,0 4px 6px #0008;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);place-items:center;font:bold 26px Georgia,serif;color:var(--tusz)}
+.k i{width:9px;height:9px;border-radius:50%}
+.k i.o{background:var(--tusz)}
+button.k{cursor:pointer}
+button.k:disabled{cursor:default;opacity:1;color:var(--tusz)}
+.k.trzymana{transform:translateY(-9px);outline:3px solid #ffc44d}
+.k.zakryta{background:var(--drewno);color:var(--mosiadz);box-shadow:inset 0 0 0 3px var(--mosiadz);display:flex;align-items:center;justify-content:center}
+.k.toczy{animation:t .12s linear infinite}
+@keyframes t{50%{rotate:14deg}}
+@media (prefers-reduced-motion:reduce){.k.toczy{animation:none}}
+.opis{margin:6px 0;min-height:26px}
+#wynik{min-height:52px;margin:10px 0;font-size:19px;color:#ffd47a}
+.akcje{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.a{min-height:46px;padding:8px 18px;background:var(--drewno);color:var(--kosc);border:2px solid var(--mosiadz);border-radius:6px;font:bold 16px Georgia,serif;cursor:pointer}
+.a:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid #fff}
+#towar{margin:12px 0;padding:10px;border:2px dashed var(--mosiadz)}
+small{display:block;opacity:.85}
+</style>
+</head>
+<body>
+<main>
+<h1>Kości Wirta</h1>
+<p id="zloto"></p>
+<div class="stol">
+<div class="rzad" id="wirt" aria-label="Kości Wirta"></div>
+<p class="opis" id="opisW"></p>
+<p class="opis">Wygrana: towar za darmo. Przegrana: 100 złota.</p>
+<div class="rzad" id="ja" aria-label="Twoje kości"></div>
+<p class="opis" id="opisJ"></p>
+</div>
+<p id="wynik" role="status"></p>
+<div class="akcje" id="akcje"></div>
+<div id="towar"></div>
+<small>Po pierwszym rzucie dotknij kości, które chcesz zatrzymać. Masz jeden rzut ponownie.</small>
+</main>
+<script>
+const P={1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+const TOWARY=["Pierścień Żebraka (+3 do szczęścia)","Zardzewiały Topór Grabarza","Amulet Siedmiu Wron","Buty Uciekiniera","Czapka Bez Właściciela","Kostur z Cmentarnego Dębu"];
+const $=id=>document.getElementById(id);
+let zloto=500,etap,ja,wirt,trzymane,towar,jawny,info;
+
+const rzut=()=>1+Math.floor(Math.random()*6);
+const licz=d=>d.reduce((m,v)=>(m[v]=(m[v]||0)+1,m),{});
+function uklad(d){
+  const g=Object.entries(licz(d)).map(([v,n])=>[n,+v]).sort((a,b)=>b[0]-a[0]||b[1]-a[1]);
+  const s=[...d].sort().join("");
+  let r,n;
+  if(g[0][0]==5)[r,n]=[7,"poker"];
+  else if(g[0][0]==4)[r,n]=[6,"kareta"];
+  else if(g[0][0]==3&&g[1][0]==2)[r,n]=[5,"full"];
+  else if(s=="23456")[r,n]=[4,"duży strit"];
+  else if(s=="12345")[r,n]=[3,"mały strit"];
+  else if(g[0][0]==3)[r,n]=[2,"trójka"];
+  else if(g[0][0]==2&&g[1][0]==2)[r,n]=[1.5,"dwie pary"];
+  else if(g[0][0]==2)[r,n]=[1,"para"];
+  else [r,n]=[0,"nic"];
+  return {nazwa:n,sila:[r,...g.map(x=>x[1])]};
+}
+function porownaj(a,b){
+  for(let i=0;i<Math.max(a.length,b.length);i++){const x=(a[i]||0)-(b[i]||0);if(x)return Math.sign(x)}
+  return 0;
+}
+function ruchWirta(){
+  if(uklad(wirt).sila[0]>=3&&uklad(wirt).sila[0]!=6)return;
+  const c=licz(wirt),maks=Math.max(...wirt);
+  wirt=wirt.map(v=>c[v]>1||(Math.max(...Object.values(c))==1&&v==maks)?v:rzut());
+}
+function kosc(v,i,moja){
+  const e=document.createElement(moja?"button":"div");
+  e.className="k";
+  if(v==null){e.classList.add("zakryta");e.textContent="?"}
+  else{
+    for(let p=0;p<9;p++){const k=document.createElement("i");if(P[v].includes(p))k.className="o";e.append(k)}
+    e.setAttribute("aria-label",(moja?"Kość: ":"Kość Wirta: ")+v);
+    if(!moja)e.setAttribute("role","img");
+  }
+  if(moja){
+    e.disabled=etap!="wybor";
+    if(v!=null){e.setAttribute("aria-pressed",trzymane[i]);if(trzymane[i])e.classList.add("trzymana")}
+    else e.setAttribute("aria-label","Jeszcze nie rzucona");
+    e.onclick=()=>{trzymane[i]=!trzymane[i];rysuj();$("ja").children[i].focus()};
+  }
+  return e;
+}
+function przycisk(tekst,akcja,wylaczony){
+  const b=document.createElement("button");
+  b.className="a";b.textContent=tekst;b.onclick=akcja;b.disabled=!!wylaczony;
+  $("akcje").append(b);
+}
+function rysuj(){
+  const koniec=etap=="koniec";
+  $("zloto").textContent="Twoje złoto: "+zloto;
+  $("wirt").replaceChildren(...[0,1,2,3,4].map(i=>kosc(koniec?wirt[i]:null,i,false)));
+  $("ja").replaceChildren(...[0,1,2,3,4].map(i=>kosc(ja?ja[i]:null,i,true)));
+  $("opisW").textContent=koniec?"Wirt: "+uklad(wirt).nazwa:"Wirt zasłania kości";
+  $("opisJ").textContent=ja?"Ty: "+uklad(ja).nazwa:"Ty";
+  $("wynik").textContent=info;
+  $("towar").textContent=jawny?"Towar Wirta: "+towar:"Towar Wirta jest przykryty szmatą.";
+  $("akcje").replaceChildren();
+  if(etap=="start"){
+    przycisk("Zagraj o towar",graj,zloto<100);
+    przycisk("Zapłać 50 i zobacz",()=>{zloto-=50;jawny=true;etap="po";info="Wirt chowa monety i zdejmuje szmatę.";rysuj()},zloto<50);
+  }else if(etap=="wybor"){
+    przycisk("Rzuć ponownie",ponownie,trzymane.every(Boolean));
+    przycisk("Sprawdzam",rozstrzygnij);
+  }else if(etap!="toczy"){
+    przycisk("Następny towar",nowy);
+  }
+  if(zloto<50&&etap!="wybor"&&etap!="toczy")przycisk("Zacznij od nowa",()=>{zloto=500;nowy()});
+}
+function animuj(potem){
+  etap="toczy";info="Kości się toczą…";rysuj();
+  [...$("ja").children].forEach((e,i)=>{if(!trzymane[i])e.classList.add("toczy")});
+  setTimeout(potem,550);
+}
+function graj(){
+  animuj(()=>{ja=[0,0,0,0,0].map(rzut);wirt=[0,0,0,0,0].map(rzut);etap="wybor";info="Zatrzymaj, co chcesz.";rysuj()});
+}
+function ponownie(){
+  animuj(()=>{ja=ja.map((v,i)=>trzymane[i]?v:rzut());rozstrzygnij()});
+}
+function rozstrzygnij(){
+  ruchWirta();
+  const w=porownaj(uklad(ja).sila,uklad(wirt).sila);
+  etap="koniec";
+  if(w>0){jawny=true;info="Wygrywasz. Towar oglądasz za darmo."}
+  else if(w<0){zloto-=100;jawny=true;info="Wirt wygrywa i bierze 100 złota."}
+  else info="Remis. Nikt nie płaci.";
+  rysuj();
+}
+function nowy(){
+  etap="start";ja=wirt=null;trzymane=[false,false,false,false,false];jawny=false;
+  towar=TOWARY[Math.floor(Math.random()*TOWARY.length)];
+  info="„Grasz czy płacisz?” — pyta Wirt.";rysuj();
+}
+nowy();
+</script>
+</body>
+</html>
